@@ -75,7 +75,18 @@ class SP_DEVINFO_DATA(ctypes.Structure):
         return "ClassGuid:{} DevInst:{}".format(self.ClassGuid, self.DevInst)
 
 
+class DEVPROPKEY(ctypes.Structure):
+    _fields_ = [
+        ('fmtid', GUID),
+        ('pid', ULONG),
+    ]
+
+
 PSP_DEVINFO_DATA = ctypes.POINTER(SP_DEVINFO_DATA)
+
+PDEVPROPKEY = ctypes.POINTER(DEVPROPKEY)
+DEVPROPTYPE = ULONG
+PDEVPROPTYPE = ctypes.POINTER(DEVPROPTYPE)
 
 PSP_DEVICE_INTERFACE_DETAIL_DATA = ctypes.c_void_p
 
@@ -104,6 +115,10 @@ SetupDiGetDeviceRegistryProperty.restype = BOOL
 SetupDiGetDeviceInstanceId = setupapi.SetupDiGetDeviceInstanceIdW
 SetupDiGetDeviceInstanceId.argtypes = [HDEVINFO, PSP_DEVINFO_DATA, PTSTR, DWORD, PDWORD]
 SetupDiGetDeviceInstanceId.restype = BOOL
+
+SetupDiGetDeviceProperty = setupapi.SetupDiGetDevicePropertyW
+SetupDiGetDeviceProperty.argtypes = [HDEVINFO, PSP_DEVINFO_DATA, PDEVPROPKEY, PDEVPROPTYPE, PBYTE, DWORD, PDWORD, DWORD]
+SetupDiGetDeviceProperty.restype = BOOL
 
 SetupDiOpenDevRegKey = setupapi.SetupDiOpenDevRegKey
 SetupDiOpenDevRegKey.argtypes = [HDEVINFO, PSP_DEVINFO_DATA, DWORD, DWORD, DWORD, REGSAM]
@@ -144,6 +159,10 @@ SPDRP_MFG = 11
 DICS_FLAG_GLOBAL = 1
 DIREG_DEV = 0x00000001
 KEY_READ = 0x20019
+
+DEVPKEY_Device_BusReportedDeviceDesc = DEVPROPKEY(
+    GUID(0x540b947e, 0x8b40, 0x45bc, (BYTE * 8)(0xa8, 0xa2, 0x6a, 0x0b, 0x89, 0x4c, 0xbd, 0xa2)),
+    4)
 
 
 MAX_USB_DEVICE_TREE_TRAVERSAL_DEPTH = 5
@@ -369,6 +388,21 @@ def iterate_comports():
                             bInterfaceNumber))
                     if location:
                         info.location = ''.join(location)
+
+                # read the iProduct string descriptor
+                szProduct = ctypes.create_unicode_buffer(250)
+                devproptype = ULONG()
+                if SetupDiGetDeviceProperty(
+                        g_hdi,
+                        ctypes.byref(devinfo),
+                        ctypes.byref(DEVPKEY_Device_BusReportedDeviceDesc),
+                        ctypes.byref(devproptype),
+                        ctypes.byref(szProduct),
+                        ctypes.sizeof(szProduct) - 2,
+                        None,
+                        0):
+                    if szProduct.value:
+                        info.product = szProduct.value
                 info.hwid = info.usb_info()
             elif szHardwareID_str.startswith('FTDIBUS'):
                 m = re.search(r'VID_([0-9a-f]{4})\+PID_([0-9a-f]{4})(\+(\w+))?', szHardwareID_str, re.I)
